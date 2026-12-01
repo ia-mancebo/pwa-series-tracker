@@ -426,6 +426,56 @@ test('initialize sin handle (modo manual): descarga el fichero nuevo, lo deja en
   assert.equal(store.state.saveStatus.dirty, true);
 });
 
+test('openAnotherFile en modo fsaccess ignora el handle guardado y abre el selector', async () => {
+  const handleMalo = { id: 'malo' };
+  const handleBueno = { id: 'bueno' };
+  const fsApi = makeFs({ storedHandle: handleMalo });
+  // Si se reutilizara el handle guardado, leería un fichero que parsea mal.
+  fsApi.readFile = async (handle) => {
+    fsApi.calls.push('readFile');
+    if (handle === handleBueno) return { ok: true, data: baseData(), text: '', error: null };
+    return { ok: false, data: null, text: '', error: 'CORRUPT' };
+  };
+  const store = makeStore();
+  const pickers = makePickers({ pickedHandle: handleBueno });
+  const flow = createOpenFlow({ fsApi, store, pickers, status: () => {}, resolveMode });
+  await flow.openAnotherFile();
+  assert.deepEqual([...fsApi.calls], ['loadModePreference', 'readFile', 'storeHandle']);
+  assert.deepEqual([...pickers.calls], ['pickFsAccess']);
+  assert.equal(fsApi.calls.includes('loadStoredHandle'), false);
+  assert.equal(fsApi.calls.includes('hasPermission'), false);
+  assert.equal(store.state.handle, handleBueno);
+  assert.ok(store.state.data);
+  assert.notEqual(store.state.screen, 'recuperacion');
+});
+
+test('openAnotherFile en modo manual usa el picker manual', async () => {
+  const fsApi = makeFs({ supported: false, storedHandle: { id: 'malo' } });
+  const store = makeStore();
+  const pickers = makePickers();
+  const flow = createOpenFlow({ fsApi, store, pickers, status: () => {}, resolveMode });
+  await flow.openAnotherFile();
+  assert.deepEqual([...fsApi.calls], ['loadModePreference', 'storeManualMeta', 'saveToOpfs']);
+  assert.deepEqual([...pickers.calls], ['pickManual']);
+  assert.equal(fsApi.calls.includes('loadStoredHandle'), false);
+  assert.ok(store.state.data);
+  assert.equal(store.state.handle, undefined);
+});
+
+test('openAnotherFile sin elegir nada no cambia el estado', async () => {
+  const fsApi = makeFs({ storedHandle: { id: 'malo' } });
+  const store = makeStore();
+  const pickers = makePickers({ pickFsAccessError: permissionError('AbortError') });
+  const { statuses, status } = makeStatus();
+  const flow = createOpenFlow({ fsApi, store, pickers, status, resolveMode });
+  await flow.openAnotherFile();
+  assert.equal(store.state.data, undefined);
+  assert.equal(store.state.screen, 'biblioteca');
+  assert.equal(statuses.length, 0);
+  // No se borra el vínculo por adelantado: si se cancela, el handle sigue guardado.
+  assert.equal(fsApi.calls.includes('clearStoredHandle'), false);
+});
+
 test('openFile: la preferencia de modo persistida llega a resolveMode junto al soporte', async () => {
   const fsApi = makeFs({ storedHandle: null, modePreference: 'manual' });
   const store = makeStore();

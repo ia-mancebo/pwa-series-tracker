@@ -126,6 +126,16 @@ export function createOpenFlow(options = {}) {
     return undefined;
   }
 
+  // Igual que openFile pero sin el atajo del handle guardado: se usa desde
+  // Recuperación para elegir otro fichero sin volver a caer en el mismo.
+  async function openAnotherFile() {
+    const pref = await fsApi.loadModePreference();
+    if (modeFor(fsApi.hasFsAccessSupport(), readModePreference(pref)) === 'manual') return openFileManual();
+    const picked = await pickAndRead();
+    if (!picked.aborted) return adoptResult(picked.handle, picked.res);
+    return undefined;
+  }
+
   async function openFileManual() {
     let picked;
     try {
@@ -190,5 +200,5 @@ export function createOpenFlow(options = {}) {
     return { ok: true };
   }
 
-  return { openFile, openFileManual, initialize };
+  return { openFile, openAnotherFile, openFileManual, initialize };
 }

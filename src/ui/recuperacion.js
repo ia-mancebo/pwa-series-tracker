@@ -72,7 +72,7 @@ export function mount(root, deps = {}) {
 
   repickBtn.addEventListener('click', async () => {
     try {
-      await openFlow.openFile();
+      await openFlow.openAnotherFile();
     } catch (err) {
       note.textContent = 'No se pudo abrir el selector de ficheros.';
     }
