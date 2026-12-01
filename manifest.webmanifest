@@ -1,4 +1,5 @@
 {
+  "id": "/pwa-series-tracker/",
   "name": "TVTime — fichero de emisión",
   "short_name": "TVTime",
   "description": "Seguimiento personal de series, películas y animes. PWA estática, fichero único sincronizado por Dropbox.",

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'tvtime-shell';
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const CACHE_NAME = `${CACHE_PREFIX}-${CACHE_VERSION}`;
 
 const IMAGE_CACHE_PREFIX = 'tvtime-images';
@@ -92,26 +92,51 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.origin !== self.location.origin) return;
 
+  // Este origen lo comparten varias PWAs (p. ej. /pwa-games-tracker/). El SW
+  // solo debe interceptar URLs dentro de su propio scope: si una shell ajena
+  // acaba bajo este SW, sus peticiones pasan de largo sin cachearse aquí.
+  const scopePath = new URL(self.registration.scope).pathname;
+  if (!url.pathname.startsWith(scopePath)) return;
+
   if (request.mode === 'navigate') {
+    // Network-first. El fallback offline lee solo CACHE_NAME porque el origen
+    // comparte CacheStorage con otras PWAs: una búsqueda global podría
+    // devolver la shell de la otra app.
     event.respondWith(
       fetch(request).catch(() =>
-        caches.match('./index.html').then((res) => res || caches.match('./'))
+        caches
+          .open(CACHE_NAME)
+          .then((cache) =>
+            cache.match('./index.html').then((res) => res || cache.match('./'))
+          )
       )
     );
     return;
   }
 
+  // Network-first para assets del shell: el origen se despliega sin bump de
+  // versión; cache-first eterno servía código viejo a los clientes ya
+  // instalados (main.js viejo sin cablear botones). La caché queda como
+  // respaldo offline y se refresca en cada acierto.
+  // network-first assets
+  // La lectura/escritura se acota a CACHE_NAME por el mismo motivo que las
+  // navegaciones: una búsqueda global en CacheStorage puede devolver contenido
+  // de otra PWA del mismo origen para una URL propia.
   event.respondWith(
-    caches.match(request).then(
-      (cached) =>
-        cached ||
-        fetch(request).then((response) => {
+    caches.open(CACHE_NAME).then((cache) =>
+      fetch(request).then(
+        (response) => {
           if (response && response.status === 200) {
             const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+            return cache.put(request, clone).then(
+              () => response,
+              () => response
+            );
           }
           return response;
-        })
+        },
+        () => cache.match(request).then((cached) => cached || Response.error())
+      )
     )
   );
 });
